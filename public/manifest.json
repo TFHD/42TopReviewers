@@ -1,0 +1,35 @@
+{
+    "manifest_version": 3,
+    "name": "42TopReviewers",
+    "version": "1.0",
+    "description": "Top Reviewers 42",
+    "permissions": ["identity", "storage"],
+    "host_permissions": [
+        "https://api.intra.42.fr/*",
+        "https://profile.intra.42.fr/*",
+        "https://42-top-reviewers-proxy.vercel.app/*"
+    ],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "content_scripts": [
+        {
+            "matches": ["https://profile.intra.42.fr/*"],
+            "js": ["content.js"],
+            "run_at": "document_idle"
+        }
+    ],
+    "action": {
+        "default_popup": "src/popup/popup.html",
+        "default_icon": {
+            "16": "icons/42TopReviewers_16.png",
+            "48": "icons/42TopReviewers_48.png",
+            "128": "icons/42TopReviewers_128.png"
+        }
+    },
+    "icons": {
+        "16": "icons/42TopReviewers_16.png",
+        "48": "icons/42TopReviewers_48.png",
+        "128": "icons/42TopReviewers_128.png"
+    }
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+    <head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="popup.css" type="text/css">
+    </head>
+
+    <body>
+        <div class="header">
+            <div class="header-label">42TopReviewers</div>
+            <div class="header-title">Top <span>Reviewers</span></div>
+        </div>
+
+        <div class="content">
+            <div class="status-row">
+                <div id="statusDot" class="status-dot"></div>
+                <span id="status" class="status-text">Verification...</span>
+            </div>
+
+            <button id="loginBtn" class="btn btn-primary" style="display:none">Connect with 42</button>
+            <button id="logoutBtn" class="btn btn-ghost" style="display:none">Disconnect</button>
+
+            <div id="hint" class="hint" style="display:none">
+                Visit a profile like<br>
+                <a href="https://profile.intra.42.fr/users/sabartho" target="_blank">profile.intra.42.fr/users/sabartho</a><br>
+                to see the ranking.
+            </div>
+        </div>
+
+        <script type="module" src="popup.js"></script>
+    </body>
+</html>

@@ -1,0 +1,106 @@
+@import url('https://fonts.googleapis.com/css2?family=Lato:wght@400;600;700&display=swap');
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    width: 260px;
+    font-family: "Lato", Arial, sans-serif;
+    background: rgb(29, 32, 40);
+    color: #d0d0e8;
+}
+
+.header {
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid rgb(40, 43, 51);
+}
+.header-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9b9bb4;
+    margin-bottom: 2px;
+}
+.header-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #d0d0e8;
+}
+.header-title span {
+    color: #00babc;
+}
+
+.content {
+    padding: 14px 16px;
+}
+
+.status-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #9b9bb4;
+    margin-bottom: 12px;
+}
+.status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #444466;
+    flex-shrink: 0;
+}
+.status-dot.connected { background: #00babc; }
+.status-text { flex: 1; }
+.status-text.ok { color: #d0d0e8; }
+
+.btn {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    font-family: "Lato", Arial, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    border-radius: 2px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: center;
+    transition: background 0.15s, border-color 0.15s;
+    margin-bottom: 6px;
+}
+.btn-primary {
+    background: #00babc;
+    color: #0d0f14;
+    border-color: #00babc;
+}
+.btn-primary:hover:not(:disabled) {
+    background: #00d0d2;
+    border-color: #00d0d2;
+}
+.btn-ghost {
+    background: transparent;
+    color: #9b9bb4;
+    border-color: rgb(40, 43, 51);
+}
+.btn-ghost:hover:not(:disabled) {
+    border-color: #9b9bb4;
+    color: #d0d0e8;
+}
+.btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.hint {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgb(40, 43, 51);
+    font-size: 11px;
+    color: #444466;
+    line-height: 1.6;
+}
+.hint a {
+    color: #00babc;
+    text-decoration: none;
+}
+.hint a:hover { text-decoration: underline; }
