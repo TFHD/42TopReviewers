@@ -1,4 +1,14 @@
 const WIDGET_ID = 'ft-top-reviewers';
+const FILTER_KEY = 'reviewFilter';
+const FILTERS = {
+    all: 'all',
+    common: 'common',
+    piscine: 'piscine'
+};
+
+/** @type {{ scaleTeams: any[], projectKinds: Record<number, string>, login: string } | null} */
+let cachedData = null;
+let currentFilter = FILTERS.all;
 
 async function getToken() {
     const data = await chrome.storage.local.get(['access_token', 'token_expiry']);
@@ -6,22 +16,95 @@ async function getToken() {
     return null;
 }
 
+async function getStoredFilter() {
+    const data = await chrome.storage.local.get([FILTER_KEY]);
+    const value = data[FILTER_KEY];
+    if (value === FILTERS.common || value === FILTERS.piscine || value === FILTERS.all) return value;
+    return FILTERS.all;
+}
+
+async function setStoredFilter(filter) {
+    currentFilter = filter;
+    await chrome.storage.local.set({ [FILTER_KEY]: filter });
+}
+
 async function apiFetch(path, token) {
     const res = await fetch(`https://api.intra.42.fr${path}`, {
         headers: { Authorization: `Bearer ${token}` }
     });
-    
+
     if (res.status === 401) throw new Error('Token expired - reconnect via extension');
     if (!res.ok) throw new Error(`API error ${res.status}: ${res.statusText}`);
     return res.json();
 }
 
-async function fetchTop(login, token, onProgress) {
-    const users = await apiFetch(`/v2/users?filter[login]=${encodeURIComponent(login)}`, token);
-    if (!users || users.length === 0) throw new Error(`Login "${login}" not found`);
+function delay(ms) {
+    return new Promise(r => setTimeout(r, ms));
+}
 
-    const uid = users[0].id;
-    let all = [], page = 1;
+function isPiscineSlug(slug) {
+    if (!slug) return false;
+    const s = String(slug).toLowerCase();
+    if (s.includes('piscine-reloaded') || s.includes('piscine_reloaded')) return false;
+    if (s.includes('42cursus') && s.includes('piscine')) return false;
+    return s.startsWith('c-piscine')
+        || s.startsWith('discovery-piscine')
+        || /(^|\/)c-piscine(-|$)/.test(s)
+        || /(^|\/)discovery-piscine(-|$)/.test(s);
+}
+
+function kindFromScaleTeam(st) {
+    const path = (st.team?.project_gitlab_path || '').toLowerCase();
+    if (isPiscineSlug(path) || path.includes('/c-piscine') || path.includes('/discovery-piscine')) {
+        return FILTERS.piscine;
+    }
+    return FILTERS.common;
+}
+
+async function fetchPiscineCursusIds(token) {
+    try {
+        const cursus = await apiFetch('/v2/cursus?page[size]=100', token);
+        return new Set(
+            (cursus || [])
+                .filter(c => c.kind === 'piscine')
+                .map(c => c.id)
+        );
+    } catch {
+        return new Set([9]);
+    }
+}
+
+async function fetchProjectKinds(uid, token, piscineCursusIds) {
+    const kinds = {};
+    let page = 1;
+
+    while (true) {
+        const data = await apiFetch(
+            `/v2/users/${uid}/projects_users?page[size]=100&page[number]=${page}`,
+            token
+        );
+        if (!data || data.length === 0) break;
+
+        for (const pu of data) {
+            const pid = pu.project?.id;
+            if (!pid) continue;
+
+            const cursusIds = pu.cursus_ids || [];
+            const fromCursus = cursusIds.some(id => piscineCursusIds.has(id));
+            const fromSlug = isPiscineSlug(pu.project?.slug);
+            kinds[pid] = (fromCursus || fromSlug) ? FILTERS.piscine : FILTERS.common;
+        }
+
+        page++;
+        await delay(400);
+    }
+
+    return kinds;
+}
+
+async function fetchScaleTeams(uid, token, onProgress) {
+    let all = [];
+    let page = 1;
 
     while (true) {
         const data = await apiFetch(
@@ -33,12 +116,28 @@ async function fetchTop(login, token, onProgress) {
         all = all.concat(data);
         if (onProgress) onProgress(all.length);
         page++;
-        await new Promise(r => setTimeout(r, 500));
+        await delay(500);
     }
 
+    return all;
+}
+
+function getCorrectionKind(st, projectKinds) {
+    const pid = st.team?.project_id;
+    if (pid != null && projectKinds[pid]) return projectKinds[pid];
+    return kindFromScaleTeam(st);
+}
+
+function computeTop(scaleTeams, projectKinds, filter) {
     const counts = {};
     let hidden = 0;
-    for (const st of all) {
+    let total = 0;
+
+    for (const st of scaleTeams) {
+        const kind = getCorrectionKind(st, projectKinds);
+        if (filter !== FILTERS.all && kind !== filter) continue;
+
+        total++;
         const c = st.corrector;
         if (!c) continue;
         if (typeof c === 'string') { hidden++; continue; }
@@ -46,9 +145,10 @@ async function fetchTop(login, token, onProgress) {
     }
 
     return {
-        total: all.length,
+        total,
         hidden,
-        top: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10)
+        top: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10),
+        filter
     };
 }
 
@@ -79,6 +179,35 @@ function injectStyles() {
         margin: 0 0 12px 0 !important;
         padding: 0 0 8px 0 !important;
         border-bottom: 1px solid #252540 !important;
+        }
+        #${WIDGET_ID} .ftr-filters {
+        display: flex !important;
+        gap: 4px !important;
+        margin: 0 0 12px 0 !important;
+        }
+        #${WIDGET_ID} .ftr-filter {
+        flex: 1 !important;
+        padding: 5px 6px !important;
+        font-family: "Lato", Arial, sans-serif !important;
+        font-size: 10px !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.03em !important;
+        text-transform: uppercase !important;
+        color: #666680 !important;
+        background: transparent !important;
+        border: 1px solid #252540 !important;
+        border-radius: 2px !important;
+        cursor: pointer !important;
+        transition: color 0.15s, border-color 0.15s, background 0.15s !important;
+        }
+        #${WIDGET_ID} .ftr-filter:hover {
+        color: #d0d0e8 !important;
+        border-color: #444466 !important;
+        }
+        #${WIDGET_ID} .ftr-filter.active {
+        color: #0d0f14 !important;
+        background: #00babc !important;
+        border-color: #00babc !important;
         }
         #${WIDGET_ID} .ftr-row {
         display: flex !important;
@@ -158,15 +287,59 @@ function setWidgetHTML(html) {
     if (w) w.innerHTML = html;
 }
 
-function renderResults({ top, total, hidden }) {
-    const header = `<p class="ftr-title">Top Reviewers</p>`;
+function filtersHTML(active) {
+    const options = [
+        [FILTERS.all, 'Tous'],
+        [FILTERS.common, 'Tronc commun'],
+        [FILTERS.piscine, 'Piscine']
+    ];
+
+    return `
+        <div class="ftr-filters" role="tablist" aria-label="Type de corrections">
+            ${options.map(([value, label]) => `
+                <button type="button" class="ftr-filter${active === value ? ' active' : ''}" data-filter="${value}">
+                    ${label}
+                </button>
+            `).join('')}
+        </div>
+    `;
+}
+
+function bindFilterButtons() {
+    const root = document.getElementById(WIDGET_ID);
+    if (!root) return;
+
+    root.querySelectorAll('.ftr-filter').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const filter = btn.getAttribute('data-filter');
+            if (!filter || filter === currentFilter) return;
+
+            await setStoredFilter(filter);
+            root.querySelectorAll('.ftr-filter').forEach(el => {
+                el.classList.toggle('active', el.getAttribute('data-filter') === filter);
+            });
+
+            if (cachedData) {
+                renderResults(computeTop(cachedData.scaleTeams, cachedData.projectKinds, filter));
+            }
+        });
+    });
+}
+
+function renderResults({ top, total, hidden, filter }) {
+    const header = `<p class="ftr-title">Top Reviewers</p>` + filtersHTML(filter);
     const rankClass = ['top1', 'top2', 'top3'];
 
     if (top.length === 0) {
+        const scope =
+            filter === FILTERS.piscine ? 'en piscine'
+            : filter === FILTERS.common ? 'en tronc commun'
+            : '';
         const msg = hidden > 0
-            ? `${total} evaluation${total > 1 ? 's' : ''} - anonymous reviewers`
-            : 'No evaluation found';
+            ? `${total} evaluation${total > 1 ? 's' : ''}${scope ? ' ' + scope : ''} - anonymous reviewers`
+            : `No evaluation found${scope ? ' ' + scope : ''}`;
         setWidgetHTML(header + `<p class="ftr-msg">${msg}</p>`);
+        bindFilterButtons();
         return;
     }
 
@@ -190,8 +363,8 @@ function renderResults({ top, total, hidden }) {
         : '';
 
     setWidgetHTML(header + rows + anonNote);
+    bindFilterButtons();
 }
-
 
 function insertWidget(widget) {
     const allCI = document.querySelectorAll('.container-inner-item');
@@ -210,7 +383,6 @@ function insertWidget(widget) {
     document.body.appendChild(widget);
     return true;
 }
-
 
 function waitForElement(selector, timeout = 5000) {
     return new Promise((resolve) => {
@@ -233,16 +405,19 @@ async function run() {
     console.log(`[42TopReviewers] On the profile of "${login}"`);
 
     injectStyles();
+    currentFilter = await getStoredFilter();
 
     await waitForElement('.container-inner-item');
 
     const widget = getOrCreateWidget();
     widget.innerHTML = `
         <p class="ftr-title">Top Reviewers</p>
+        ${filtersHTML(currentFilter)}
         <p class="ftr-msg">Loading...</p>
     `;
 
     if (!document.getElementById(WIDGET_ID)) insertWidget(widget);
+    bindFilterButtons();
 
     const token = await getToken();
     if (!token) {
@@ -254,22 +429,53 @@ async function run() {
     }
 
     try {
-        const data = await fetchTop(login, token, (loaded) => {
+        if (cachedData?.login === login) {
+            renderResults(computeTop(cachedData.scaleTeams, cachedData.projectKinds, currentFilter));
+            return;
+        }
+
+        const users = await apiFetch(`/v2/users?filter[login]=${encodeURIComponent(login)}`, token);
+        if (!users || users.length === 0) throw new Error(`Login "${login}" not found`);
+        const uid = users[0].id;
+
         setWidgetHTML(`
             <p class="ftr-title">Top Reviewers</p>
-            <p class="ftr-msg">Loading - ${loaded} evaluations</p>
+            ${filtersHTML(currentFilter)}
+            <p class="ftr-msg">Loading projects...</p>
         `);
+        bindFilterButtons();
+
+        const piscineCursusIds = await fetchPiscineCursusIds(token);
+        const projectKinds = await fetchProjectKinds(uid, token, piscineCursusIds);
+
+        const scaleTeams = await fetchScaleTeams(uid, token, (loaded) => {
+            setWidgetHTML(`
+                <p class="ftr-title">Top Reviewers</p>
+                ${filtersHTML(currentFilter)}
+                <p class="ftr-msg">Loading - ${loaded} evaluations</p>
+            `);
+            bindFilterButtons();
         });
-        renderResults(data);
+
+        cachedData = { scaleTeams, projectKinds, login };
+        renderResults(computeTop(scaleTeams, projectKinds, currentFilter));
     } catch (err) {
         setWidgetHTML(`
             <p class="ftr-title">Top Reviewers</p>
+            ${filtersHTML(currentFilter)}
             <p class="ftr-err">${err.message}</p>
         `);
+        bindFilterButtons();
     }
 }
 
 run();
 
-document.addEventListener('turbolinks:load', run);
-document.addEventListener('turbo:load', run);
+document.addEventListener('turbolinks:load', () => {
+    cachedData = null;
+    run();
+});
+document.addEventListener('turbo:load', () => {
+    cachedData = null;
+    run();
+});
